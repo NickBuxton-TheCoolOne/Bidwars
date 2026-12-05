@@ -37,7 +37,7 @@ describe('readPort', () => {
     expect(readPort()).toBe(4321);
   });
 
-  test('otherwise returns a port number (from .env, or 3001)', () => {
+  test('otherwise returns a port number (from .env, or 3000)', () => {
     delete process.env.PORT;
     expect(Number.isInteger(readPort())).toBe(true);
   });

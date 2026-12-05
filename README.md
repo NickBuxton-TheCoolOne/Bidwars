@@ -8,12 +8,69 @@ rounds to build the highest score before the match ends.
 - Engineering rules and locked stack: [`AGENTS.md`](AGENTS.md)
 - Where every file lives: [`index.md`](index.md)
 
+## Architecture
+
+![Bidwars architecture: browsers reach the Fastify API server through a Cloudflare quick tunnel; the server and the round-resolution worker share SQL Server and a BullMQ queue on Redis](architecture.png)
+
+- **Browsers** load the vanilla pages in `UI_Elements/` and poll the API every
+  400 ms; there are no WebSockets.
+- **Fastify API server** (`js/server.js`) serves those pages and the `/api` routes,
+  and reads and writes SQL Server.
+- **Round-resolution worker** (`workers/roundResolutionWorker.js`) is a separate
+  process. When a match starts, the server queues a job for round 1 that comes
+  due 15 seconds later. The worker scores the round, spawns the next item and
+  queues the next round's job, until the match ends and the leaderboard is written.
+- **Cloudflare quick tunnel** is only used by `npm run share`, to give players a
+  public link; locally, browsers reach the server on `http://localhost:3000`.
+
 ## Requirements
 
 - **Node.js 24.9 or newer** (`package.json` `engines`)
-- **Microsoft SQL Server** reachable from your machine
-- **Redis 7** (a local Docker container or a hosted free tier). The eviction
-  policy must be `noeviction`, or BullMQ jobs can silently disappear.
+- **Microsoft SQL Server** reachable from your machine (see [SQL Server](#sql-server) below)
+- **Redis 7** with the eviction policy set to `noeviction`, or BullMQ jobs can
+  silently disappear (see [Redis](#redis) below)
+- **`sqlcmd`** to run the migrations (`winget install sqlcmd` on Windows, `brew install sqlcmd` on macOS), or SSMS
+- **`cloudflared`**, only for `npm run share` (see [Sharing the game](#sharing-the-game))
+
+The commands below are for PowerShell on Windows. On macOS or Linux, use
+[the commands for macOS and Linux](#macos-and-linux) instead.
+
+### SQL Server
+
+Any SQL Server 2019 or newer works. The quickest way to get one locally is Docker:
+
+```powershell
+docker run -d --name bidwars-sql -e "ACCEPT_EULA=Y" -e "MSSQL_SA_PASSWORD=<strong password>" -p 1433:1433 mcr.microsoft.com/mssql/server:2022-latest
+```
+
+The SA password must be at least 8 characters and use three of: upper case,
+lower case, digits, symbols, or the container stops on startup. On Apple
+Silicon Macs the image runs under emulation; turn on "Use Rosetta" in Docker
+Desktop's settings.
+
+You can put `sa` and its password in `DB_USER` / `DB_PASSWORD`, or create a
+login just for the app (run this after step 4 below, with `-d <database>`):
+
+```sql
+CREATE LOGIN bidwars WITH PASSWORD = '<strong password>';
+CREATE USER bidwars FOR LOGIN bidwars;
+ALTER ROLE db_owner ADD MEMBER bidwars;
+```
+
+### Redis
+
+Run Redis 7 in Docker with the required eviction policy:
+
+```powershell
+docker run -d --name bidwars-redis -p 6379:6379 redis:7 redis-server --maxmemory-policy noeviction
+```
+
+On a hosted Redis, set the eviction policy to `noeviction` in its settings.
+To check the Docker container (should print `noeviction`):
+
+```powershell
+docker exec bidwars-redis redis-cli CONFIG GET maxmemory-policy
+```
 
 ## Setup
 
@@ -29,7 +86,17 @@ rounds to build the highest score before the match ends.
    Copy-Item .env.example .env
    ```
 
-   `.env` is git-ignored. Never commit it.
+   `.env` is git-ignored. Never commit it. For `SESSION_SECRET`, generate a
+   random 64-character hex string with:
+
+   ```powershell
+   node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+   ```
+
+   Leave `DB_ENCRYPT=false` and `DB_TRUST_SERVER_CERTIFICATE=false` for a local
+   or Docker SQL Server. If you set `DB_ENCRYPT=true`, also set
+   `DB_TRUST_SERVER_CERTIFICATE=true`: a local SQL Server uses a self-signed
+   certificate, and the connection fails with "self-signed certificate" otherwise.
 
 3. Check that Redis answers (should print `PONG`):
 
@@ -37,27 +104,77 @@ rounds to build the highest score before the match ends.
    node --env-file=.env -e "const R=require('ioredis'); const r=new R({host:process.env.REDIS_HOST,port:+process.env.REDIS_PORT,password:process.env.REDIS_PASSWORD}); r.ping().then(p=>{console.log(p); return r.quit();}).catch(e=>{console.error(e.message); process.exit(1);})"
    ```
 
-4. Run the database migrations in `db/migrations/` in numeric order
+4. Create the database (use the name you put in `DB_NAME`):
+
+   ```powershell
+   sqlcmd -S localhost -U <user> -P <password> -C -b -Q "CREATE DATABASE <database>"
+   ```
+
+5. Run the database migrations in `db/migrations/` in numeric order
    (0001–0007) with `sqlcmd` or SSMS — the scripts use `GO` batch separators.
    With `sqlcmd`, pass `-I`: it turns `QUOTED_IDENTIFIER` on, which the filtered
    index in `0002` requires (SSMS has it on already). Without it, 0002 fails with
    "CREATE INDEX failed because the following SET options have incorrect settings".
 
+   This runs all of them in order and stops at the first one that fails:
+
    ```powershell
-   sqlcmd -S localhost -d <database> -U <user> -P <password> -C -b -I -i db/migrations/0001_createStaffAccount.sql
+   Get-ChildItem db/migrations/*.sql | Sort-Object Name | ForEach-Object { sqlcmd -S localhost -d <database> -U <user> -P <password> -C -b -I -i $_.FullName; if ($LASTEXITCODE) { throw "Migration failed: $($_.Name)" } }
    ```
 
-5. Create an admin account (admins are never created through the API or UI):
+6. Create an admin account (admins are never created through the API or UI):
 
    ```powershell
    npm run seed:admin -- <username>
    ```
 
-   It prompts for the password without echoing it (or reads `ADMIN_PASSWORD`
-   if set) and refuses to touch a username that already exists.
+   It prompts for the password (12 characters or more) without echoing it (or
+   reads `ADMIN_PASSWORD` if set) and refuses to touch a username that already exists.
+
+7. Start the game:
+
+   ```powershell
+   npm run share
+   ```
+
+   This starts the server, the round-resolution worker and a Cloudflare quick
+   tunnel, then prints the public `https://….trycloudflare.com` link players
+   open. Ctrl+C stops all three. To play only on your own machine without
+   `cloudflared`, run `npm start` and `npm run worker` in two terminals and open
+   `http://localhost:3000`. Both are needed: without the worker, rounds never end.
 
 Load environment variables with Node's built-in `--env-file=.env`;
 the project does not use `dotenv`.
+
+## Sharing the game
+
+`npm run share` needs `cloudflared` installed:
+
+- Windows: `winget install --id Cloudflare.cloudflared`. If a terminal was
+  opened before the install, it may not have the updated `PATH` yet; the script
+  also looks in `C:\Program Files (x86)\cloudflared\`.
+- macOS: `brew install cloudflared`
+- Linux: install the package for your distribution from
+  [cloudflare/cloudflared releases](https://github.com/cloudflare/cloudflared/releases).
+
+The quick-tunnel address changes every run and works only while the script is running.
+
+## macOS and Linux
+
+The same steps in a bash or zsh terminal:
+
+- Copy the environment template: `cp .env.example .env`
+- Generate `SESSION_SECRET`: `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`
+- Check Redis: the `node --env-file=.env -e "…"` command in step 3 works unchanged.
+- Create the database: `sqlcmd -S localhost -U <user> -P <password> -C -b -Q "CREATE DATABASE <database>"`
+- Run all migrations in order, stopping at the first failure:
+  `for f in db/migrations/*.sql; do sqlcmd -S localhost -d <database> -U <user> -P <password> -C -b -I -i "$f" || break; done`
+- Install `sqlcmd` on macOS: `brew install sqlcmd`. On Linux, follow Microsoft's
+  instructions for your distribution, or run it inside the SQL Server container:
+  `docker exec -it bidwars-sql /opt/mssql-tools18/bin/sqlcmd …` (copy the
+  migration files in first with `docker cp db/migrations bidwars-sql:/tmp/migrations`).
+- Install `cloudflared`: see [Sharing the game](#sharing-the-game).
+- Seed the admin, start the game and run tests with the same `npm` commands as above.
 
 ## Scripts
 

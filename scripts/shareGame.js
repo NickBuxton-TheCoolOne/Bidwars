@@ -7,7 +7,7 @@
 //   2. npm run worker              the round-resolution worker
 //   3. cloudflared tunnel --url http://localhost:<PORT>
 // then prints the public https://….trycloudflare.com address participants open.
-// PORT comes from .env (default 3001). Ctrl+C stops all three; if any one of them
+// PORT comes from .env (default 3000, same as js/server.js). Ctrl+C stops all three; if any one of them
 // exits, the others are stopped too.
 //
 // Needs SQL Server and Redis running (see README) and cloudflared installed
@@ -33,7 +33,7 @@ function readPort() {
     const match = fs.readFileSync(envPath, 'utf8').match(/^\s*PORT\s*=\s*(\d+)\s*$/m);
     if (match) return Number(match[1]);
   }
-  return 3001;
+  return 3000;
 }
 
 // The public address cloudflared prints for a quick tunnel, or null.

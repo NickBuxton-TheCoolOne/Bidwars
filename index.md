@@ -11,6 +11,7 @@ Legend: ✅ exists · 📝 stub, needs content · ⬜ not yet created
 | Status | Path | Purpose |
 | --- | --- | --- |
 | ✅ | `readme.md` | Setup instructions & agentic toolstack |
+| ✅ | `architecture.png` | Architecture diagram shown in the README (exported from FigJam) |
 | ✅ | `SPEC.md` | Source of truth: scope, stories, acceptance criteria |
 | ✅ | `AGENTS.md` | Agent rules, guardrails, coding conventions |
 | ✅ | `CLAUDE.md` | Pointer to `AGENTS.md` (keep the two in sync) |
