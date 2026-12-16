@@ -12,6 +12,7 @@ jest.mock('../config/queue', () => ({
   closeQueue: jest.fn().mockResolvedValue(),
 }));
 
+const fs = require('fs');
 const db = require('../config/db');
 const queue = require('../config/queue');
 const { buildApp } = require('../server');
@@ -43,6 +44,26 @@ describe('GET /healthz', () => {
   test('exposes db and queue on the app', () => {
     expect(app.db).toBe(db);
     expect(app.queue).toBe(queue);
+  });
+});
+
+describe('GET /vendor/qrcodeGenerator.js (AC-13c)', () => {
+  let app;
+
+  beforeAll(async () => {
+    app = await buildApp();
+    await app.ready();
+  });
+
+  afterAll(async () => {
+    await app.close();
+  });
+
+  test('serves the qrcode-generator browser script', async () => {
+    const res = await app.inject({ method: 'GET', url: '/vendor/qrcodeGenerator.js' });
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['content-type']).toMatch(/^text\/javascript/);
+    expect(res.body).toBe(fs.readFileSync(require.resolve('qrcode-generator'), 'utf8'));
   });
 });
 

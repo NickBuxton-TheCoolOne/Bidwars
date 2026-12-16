@@ -51,13 +51,13 @@ Scripts are strictly ordered, never edited after they ship; add a new numbered f
 
 | Status | Path | Purpose |
 | --- | --- | --- |
-| ✅ | `scripts/shareGame.js` | `npm run share`: starts the server, the worker and a Cloudflare quick tunnel, then prints the public link for players |
+| ✅ | `scripts/shareGame.js` | `npm run share`: starts the server, the worker and a Cloudflare tunnel (a named tunnel on your own domain when `TUNNEL_NAME` / `PUBLIC_URL` are set, otherwise a quick tunnel), then prints the public link for players |
 
 ## `js/`
 
 | Status | Path | Purpose |
 | --- | --- | --- |
-| ✅ | `js/server.js` | Fastify bootstrap; `app.db` / `app.queue` wired, closed on shutdown; registers the `auth`, `admin`, `leaderboard` and `matches` route plugins |
+| ✅ | `js/server.js` | Fastify bootstrap; `app.db` / `app.queue` wired, closed on shutdown; registers the `auth`, `admin`, `leaderboard` and `matches` route plugins; serves the `qrcode-generator` browser script at `/vendor/qrcodeGenerator.js` for the lobby QR code (AC-13c) |
 | ✅ | `js/config/db.js` | Shared `mssql` connection pool (`getPool`, `closePool`) |
 | ✅ | `js/config/queue.js` | Redis connections and the `roundResolution` BullMQ queue |
 | ✅ | `js/api/auth.js` | Staff login route |
@@ -73,11 +73,11 @@ Scripts are strictly ordered, never edited after they ship; add a new numbered f
 | Status | Path | Purpose |
 | --- | --- | --- |
 | ✅ | `UI_Elements/` | Vanilla HTML/CSS/JS views + polling client, served by Fastify at `/` |
-| ✅ | `UI_Elements/index.html` | Player join form (AC-11) |
+| ✅ | `UI_Elements/index.html` | Player join form (AC-11); `?code=` pre-fills the join code (the lobby QR code links here, AC-13c) |
 | ✅ | `UI_Elements/play.html` | Player screen: waiting room → bidding → results (`scripts/playPage.js`) |
 | ✅ | `UI_Elements/staffLogin.html` | Staff sign-in for hosts and admins (AC-17) |
 | ✅ | `UI_Elements/createMatch.html` | Create-match form (AC-13) |
-| ✅ | `UI_Elements/host.html` | Host lobby → central display → results (`scripts/hostPage.js`) |
+| ✅ | `UI_Elements/host.html` | Host lobby (join code + join QR code, AC-13c) → central display → results (`scripts/hostPage.js`) |
 | ✅ | `UI_Elements/results.html` | Final scoreboard + score graph (AC-18 to AC-20) |
 | ✅ | `UI_Elements/leaderboard.html` | All-time leaderboard (AC-14) |
 | ✅ | `UI_Elements/admin.html` | Host list, create and disable (AC-21) |

@@ -422,6 +422,14 @@ body {
 }
 .join-code__hint { font: 400 16px/24px var(--font-family); color: var(--color-text-secondary); }
 
+/* ---------- Join QR code (AC-13c) ---------- */
+/* Black on white whatever the theme: phone cameras read dark-on-light QR codes most reliably. */
+.join-qr { display: flex; flex-direction: column; align-items: center; gap: var(--spacing-xs); max-width: 420px; text-align: center; }
+.join-qr__code { display: block; width: 240px; height: 240px; border-radius: var(--radius-md); }
+.join-qr__label { font: 600 12px/16px var(--font-family); letter-spacing: 0.5px; text-transform: uppercase; color: var(--color-text-muted); }
+.join-qr__url { font: 400 14px/20px var(--font-family); color: var(--color-text-secondary); overflow-wrap: anywhere; }
+.join-qr__warning { font: 400 14px/20px var(--font-family); color: var(--color-text-warning); }
+
 /* ---------- Scoreboard (results) ---------- */
 .scoreboard { display: flex; flex-direction: column; gap: var(--spacing-xs); }
 .scoreboard__header,

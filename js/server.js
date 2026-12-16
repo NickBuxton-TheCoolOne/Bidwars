@@ -8,6 +8,7 @@
  * plugins under js/api/ and require them in buildApp() below.
  */
 
+const fs = require('fs');
 const path = require('path');
 const Fastify = require('fastify');
 const db = require('./config/db');
@@ -48,6 +49,14 @@ async function buildApp({ dbModule = db, queueModule = queue } = {}) {
     await app.register(require('@fastify/static'), {
     root: path.join(__dirname, '..', 'UI_Elements'),
     prefix: '/',
+  });
+
+  // Browser build of the qrcode-generator package, for the join QR code in the host
+  // lobby (AC-13c). Served from node_modules so its version stays pinned by package.json.
+  const qrcodeScript = fs.readFileSync(require.resolve('qrcode-generator'));
+  app.get('/vendor/qrcodeGenerator.js', async (request, reply) => {
+    reply.type('text/javascript; charset=utf-8').header('cache-control', 'public, max-age=86400');
+    return qrcodeScript;
   });
 
   // 3. Auth: per-route preHandlers live in js/api/authHooks.js (authenticate,

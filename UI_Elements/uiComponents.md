@@ -44,6 +44,7 @@ Notes:
 | Staff login form | Login for hosts and admins; error for disabled accounts | `POST /api/auth/login` | AC-17 |
 | Create-match form | Round count (with "N rounds = m:ss" subtext showing the match length), starting coins, coin income, max players | `POST /api/matches` | AC-13, AC-13b |
 | Host lobby | Large join code, player list, "N / max" count, Start button off until 2+ players | `/state` (`joinCode`, `players[]`), `POST /api/matches/{matchId}/start` | AC-13 |
+| Join QR code | QR code of the join link (`index.html?code=…`) with the link as text under it; a warning when the host page is on `localhost` | `/state` (`joinCode`) | AC-13c |
 
 ## 4. After the match (everyone)
 

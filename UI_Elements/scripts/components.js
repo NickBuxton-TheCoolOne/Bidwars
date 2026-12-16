@@ -117,6 +117,17 @@
     return (first || '?').toUpperCase();
   }
 
+  /** Join-form link with the code filled in (index.html reads ?code=). Encoded in the lobby QR code (AC-13c). */
+  function joinLink(origin, code) {
+    return String(origin).replace(/\/+$/, '') + '/index.html?code=' + encodeURIComponent(String(code));
+  }
+
+  /** True for addresses that only this computer can open, so a QR code pointing at them won't work on a phone. */
+  function isLocalHostname(hostname) {
+    const name = String(hostname || '').toLowerCase().replace(/^\[|\]$/g, '');
+    return name === 'localhost' || name.endsWith('.localhost') || name === '::1' || name === '0.0.0.0' || /^127\./.test(name);
+  }
+
   // ---------- DOM helpers ----------
 
   function el(tag, className, children) {
@@ -604,6 +615,47 @@
     return node;
   }
 
+  /**
+   * QR code of the join link for the host lobby (AC-13c). Needs the qrcode-generator
+   * script (vendor/qrcodeGenerator.js) loaded first; without it only the link shows.
+   * `warning` is shown under the link (e.g. when the page was opened on localhost).
+   */
+  function joinQr({ url, warning = '' } = {}) {
+    const node = el('div', 'join-qr');
+    if (typeof root.qrcode === 'function') {
+      const qr = root.qrcode(0, 'M'); // 0 = smallest version that fits the link
+      qr.addData(String(url));
+      qr.make();
+      const count = qr.getModuleCount();
+      const quietZone = 4; // modules of white border the QR standard asks for
+      let path = '';
+      for (let row = 0; row < count; row += 1) {
+        for (let col = 0; col < count; col += 1) {
+          if (!qr.isDark(row, col)) continue;
+          let run = 1;
+          while (col + run < count && qr.isDark(row, col + run)) run += 1;
+          path += 'M' + col + ' ' + row + 'h' + run + 'v1h-' + run + 'z';
+          col += run - 1;
+        }
+      }
+      const size = count + quietZone * 2;
+      node.append(svg('svg', {
+        class: 'join-qr__code',
+        viewBox: [-quietZone, -quietZone, size, size].join(' '),
+        role: 'img',
+        'aria-label': 'QR code that opens ' + url,
+        'shape-rendering': 'crispEdges',
+      }, [
+        svg('rect', { x: -quietZone, y: -quietZone, width: size, height: size, fill: '#ffffff' }),
+        svg('path', { d: path, fill: '#000000' }),
+      ]));
+      node.append(el('span', 'join-qr__label', 'Scan to join'));
+    }
+    node.append(el('span', 'join-qr__url', String(url)));
+    if (warning) node.append(el('span', 'join-qr__warning', warning));
+    return node;
+  }
+
   // ---------- Results ----------
 
   /** Final scoreboard (AC-18). rankings: PlayerResult[] (already ranked by the API). */
@@ -760,7 +812,7 @@
 
   const pure = {
     roundDurationMs, formatClock, matchLengthLabel, minBidToLead, stepBid, checkBid, bidStatus, roundsLeftLabel,
-    initialOf, playerColor, niceMax,
+    initialOf, playerColor, niceMax, joinLink, isLocalHostname,
   };
 
   if (typeof module !== 'undefined' && module.exports) {
@@ -772,7 +824,7 @@
       stat, timer,
       itemCard, winnerReveal, standingsRow, standingsList,
       bidRow,
-      playerChip, joinCode,
+      playerChip, joinCode, joinQr,
       scoreboard, scoreGraph, leaderboardRow,
       hostRow,
       confirmDialogElement, confirmDialog, connectionBanner,

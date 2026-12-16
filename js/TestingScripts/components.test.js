@@ -4,7 +4,32 @@
 
 const {
   roundDurationMs, matchLengthLabel, formatClock, minBidToLead, stepBid, checkBid, bidStatus, roundsLeftLabel, initialOf, playerColor, niceMax,
+  joinLink, isLocalHostname,
 } = require('../../UI_Elements/scripts/components');
+
+describe('joinLink (AC-13c)', () => {
+  test('points at the join form with the code filled in', () => {
+    expect(joinLink('https://abc-def.trycloudflare.com', 'K7QX2P')).toBe('https://abc-def.trycloudflare.com/index.html?code=K7QX2P');
+  });
+
+  test('does not double the slash after the origin', () => {
+    expect(joinLink('http://192.168.1.20:3000/', 'K7QX2P')).toBe('http://192.168.1.20:3000/index.html?code=K7QX2P');
+  });
+
+  test('encodes the code as a query value', () => {
+    expect(joinLink('https://x.test', 'A B&C')).toBe('https://x.test/index.html?code=A%20B%26C');
+  });
+});
+
+describe('isLocalHostname (AC-13c)', () => {
+  test.each(['localhost', 'LOCALHOST', 'app.localhost', '127.0.0.1', '127.1.2.3', '::1', '[::1]', '0.0.0.0'])('%s is local', (name) => {
+    expect(isLocalHostname(name)).toBe(true);
+  });
+
+  test.each(['abc-def.trycloudflare.com', '192.168.1.20', '10.0.0.5', 'localhost.example.com', ''])('%s is not local', (name) => {
+    expect(isLocalHostname(name)).toBe(false);
+  });
+});
 
 describe('formatClock', () => {
   test.each([

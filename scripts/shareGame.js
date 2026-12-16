@@ -1,18 +1,24 @@
-// scripts/shareGame.js — run the game locally and share it through a Cloudflare quick tunnel.
+// scripts/shareGame.js — run the game locally and share it through a Cloudflare tunnel.
 //
 // Usage (from the repo root):   npm run share
 //
 // Starts, in order:
 //   1. npm start                   the Fastify server (waits until /healthz answers)
 //   2. npm run worker              the round-resolution worker
-//   3. cloudflared tunnel --url http://localhost:<PORT>
-// then prints the public https://….trycloudflare.com address participants open.
-// PORT comes from .env (default 3000, same as js/server.js). Ctrl+C stops all three; if any one of them
-// exits, the others are stopped too.
+//   3. a Cloudflare tunnel to http://localhost:<PORT>, either
+//      - a named tunnel on your own domain, when TUNNEL_NAME and PUBLIC_URL are set:
+//          cloudflared tunnel run --url http://localhost:<PORT> <TUNNEL_NAME>
+//        (one-time setup in the README, "Sharing on your own domain"), or
+//      - otherwise a quick tunnel:  cloudflared tunnel --url http://localhost:<PORT>
+// then prints the public address participants open.
+// PORT, TUNNEL_NAME and PUBLIC_URL come from the environment or .env (PORT defaults to
+// 3000, same as js/server.js). Ctrl+C stops all three; if any one of them exits, the
+// others are stopped too.
 //
 // Needs SQL Server and Redis running (see README) and cloudflared installed
-// (winget install --id Cloudflare.cloudflared). The quick-tunnel address changes
-// every run and works only while this script is running.
+// (winget install --id Cloudflare.cloudflared). A quick-tunnel address is random,
+// changes every run and works only while this script is running. Chrome may flag a
+// login page on one as phishing; a named tunnel on your own domain avoids that.
 'use strict';
 
 const { spawn, spawnSync } = require('node:child_process');
@@ -25,21 +31,60 @@ const isWindows = process.platform === 'win32';
 const healthTimeoutMs = 30000;
 const tunnelTimeoutMs = 60000;
 
-// Only PORT is read from .env; nothing else in it is touched or printed.
+// One setting from the environment, else from .env, else ''. Only the names this script
+// asks for (PORT, TUNNEL_NAME, PUBLIC_URL) are read; nothing in .env is printed.
+function readEnvValue(name, envPath = path.join(repoRoot, '.env')) {
+  if (process.env[name]) return process.env[name];
+  if (!fs.existsSync(envPath)) return '';
+  const pattern = new RegExp('^[ \\t]*' + name + '[ \\t]*=[ \\t]*([^\\r\\n]*?)[ \\t]*\\r?$', 'm');
+  const match = fs.readFileSync(envPath, 'utf8').match(pattern);
+  return match ? match[1].replace(/^(['"])(.*)\1$/, '$2') : '';
+}
+
 function readPort() {
-  if (process.env.PORT) return Number(process.env.PORT);
-  const envPath = path.join(repoRoot, '.env');
-  if (fs.existsSync(envPath)) {
-    const match = fs.readFileSync(envPath, 'utf8').match(/^\s*PORT\s*=\s*(\d+)\s*$/m);
-    if (match) return Number(match[1]);
+  const value = readEnvValue('PORT');
+  return /^\d+$/.test(value) ? Number(value) : 3000;
+}
+
+// Named-tunnel settings, or null to use a quick tunnel. Throws a readable error when
+// only one of the two is set or PUBLIC_URL is not a bare https:// address.
+function tunnelSettings({ tunnelName = '', publicUrl = '' } = {}) {
+  tunnelName = String(tunnelName).trim();
+  publicUrl = String(publicUrl).trim();
+  if (!tunnelName && !publicUrl) return null;
+  if (!tunnelName) throw new Error('PUBLIC_URL is set but TUNNEL_NAME is not. Set both in .env (the name you gave `cloudflared tunnel create`), or neither for a quick tunnel.');
+  if (!publicUrl) throw new Error('TUNNEL_NAME is set but PUBLIC_URL is not. Set PUBLIC_URL in .env to the address you routed to the tunnel, e.g. https://play.example.com.');
+  let url;
+  try {
+    url = new URL(publicUrl);
+  } catch {
+    throw new Error(`PUBLIC_URL "${publicUrl}" is not a web address. Use the form https://play.example.com.`);
   }
-  return 3000;
+  if (url.protocol !== 'https:' || url.pathname !== '/' || url.search || url.hash) {
+    throw new Error(`PUBLIC_URL "${publicUrl}" must be just an https:// address with no path, e.g. https://play.example.com.`);
+  }
+  return { tunnelName, publicUrl: url.origin };
+}
+
+function readTunnelSettings() {
+  return tunnelSettings({ tunnelName: readEnvValue('TUNNEL_NAME'), publicUrl: readEnvValue('PUBLIC_URL') });
+}
+
+// cloudflared arguments: a named tunnel when settings are given, otherwise a quick tunnel.
+function tunnelArgs(port, settings) {
+  const origin = `http://localhost:${port}`;
+  return settings ? ['tunnel', 'run', '--url', origin, settings.tunnelName] : ['tunnel', '--url', origin];
 }
 
 // The public address cloudflared prints for a quick tunnel, or null.
 function findTunnelUrl(text) {
   const match = String(text).match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/i);
   return match ? match[0] : null;
+}
+
+// True once a named tunnel has its first connection to Cloudflare, so the address works.
+function namedTunnelReady(text) {
+  return /Registered tunnel connection/i.test(String(text));
 }
 
 // cloudflared from PATH, or its default Windows install folder (a terminal opened
@@ -175,6 +220,13 @@ function printBanner(url) {
 
 async function main() {
   const port = readPort();
+  let settings;
+  try {
+    settings = readTunnelSettings();
+  } catch (err) {
+    console.error(`✖ ${err.message}`);
+    process.exit(1);
+  }
   const cloudflared = cloudflaredCommand();
   if (!cloudflared) {
     console.error('✖ cloudflared is not installed. Install it with: winget install --id Cloudflare.cloudflared');
@@ -197,17 +249,24 @@ async function main() {
   console.log('Server is up. Starting the round-resolution worker…');
 
   start('worker', 'npm', ['run', 'worker']);
-  console.log('Opening a Cloudflare tunnel…');
+  console.log(settings
+    ? `Connecting the Cloudflare tunnel "${settings.tunnelName}" for ${settings.publicUrl}…`
+    : 'Opening a Cloudflare quick tunnel…');
 
   let found = false;
+  let seen = ''; // recent output, so a line split across two chunks still matches
   const tunnelTimer = setTimeout(() => {
-    if (!found) fail(`cloudflared did not report a public address within ${tunnelTimeoutMs / 1000} s.`);
+    if (found) return;
+    fail(settings
+      ? `The tunnel "${settings.tunnelName}" did not connect within ${tunnelTimeoutMs / 1000} s. Check the setup steps in the README ("Sharing on your own domain").`
+      : `cloudflared did not report a public address within ${tunnelTimeoutMs / 1000} s.`);
   }, tunnelTimeoutMs);
-  start('tunnel', cloudflared, ['tunnel', '--url', `http://localhost:${port}`], {
+  start('tunnel', cloudflared, tunnelArgs(port, settings), {
     quiet: true,
     onText: (text) => {
       if (found) return;
-      const url = findTunnelUrl(text);
+      seen = (seen + text).slice(-4000);
+      const url = settings ? (namedTunnelReady(seen) ? settings.publicUrl : null) : findTunnelUrl(seen);
       if (!url) return;
       found = true;
       clearTimeout(tunnelTimer);
@@ -220,4 +279,4 @@ if (require.main === module) {
   main().catch((err) => fail(err.message));
 }
 
-module.exports = { findTunnelUrl, readPort };
+module.exports = { findTunnelUrl, namedTunnelReady, readEnvValue, readPort, tunnelArgs, tunnelSettings };

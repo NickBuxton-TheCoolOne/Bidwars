@@ -20,8 +20,9 @@ rounds to build the highest score before the match ends.
   process. When a match starts, the server queues a job for round 1 that comes
   due 15 seconds later. The worker scores the round, spawns the next item and
   queues the next round's job, until the match ends and the leaderboard is written.
-- **Cloudflare quick tunnel** is only used by `npm run share`, to give players a
-  public link; locally, browsers reach the server on `http://localhost:3000`.
+- **Cloudflare tunnel** is only used by `npm run share`, to give players a
+  public link: a named tunnel on your own domain if one is set up, otherwise a
+  quick tunnel. Locally, browsers reach the server on `http://localhost:3000`.
 
 ## Requirements
 
@@ -137,9 +138,10 @@ docker exec bidwars-redis redis-cli CONFIG GET maxmemory-policy
    npm run share
    ```
 
-   This starts the server, the round-resolution worker and a Cloudflare quick
-   tunnel, then prints the public `https://….trycloudflare.com` link players
-   open. Ctrl+C stops all three. To play only on your own machine without
+   This starts the server, the round-resolution worker and a Cloudflare
+   tunnel, then prints the public link players open: your own domain if you
+   set one up (see [Sharing on your own domain](#sharing-on-your-own-domain)),
+   otherwise a random `https://….trycloudflare.com` address. Ctrl+C stops all three. To play only on your own machine without
    `cloudflared`, run `npm start` and `npm run worker` in two terminals and open
    `http://localhost:3000`. Both are needed: without the worker, rounds never end.
 
@@ -158,6 +160,46 @@ the project does not use `dotenv`.
   [cloudflare/cloudflared releases](https://github.com/cloudflare/cloudflared/releases).
 
 The quick-tunnel address changes every run and works only while the script is running.
+Chrome may show a red "Dangerous site" warning on the staff login page of a
+quick-tunnel address, because throwaway `trycloudflare.com` addresses with a
+password form look like phishing. Sharing on your own domain avoids this.
+
+### Sharing on your own domain
+
+A named tunnel gives the game a fixed address such as `https://play.example.com`
+that stays the same every run. The domain must use Cloudflare for its DNS (add it
+to a free Cloudflare account and switch its nameservers to the ones Cloudflare
+gives you). Then, once:
+
+1. Sign `cloudflared` in to your Cloudflare account (opens a browser; pick the domain):
+
+   ```powershell
+   cloudflared tunnel login
+   ```
+
+2. Create the tunnel. This saves its credentials in your user folder
+   (`.cloudflared\`), outside the repo:
+
+   ```powershell
+   cloudflared tunnel create bidwars
+   ```
+
+3. Point a hostname on your domain at the tunnel:
+
+   ```powershell
+   cloudflared tunnel route dns bidwars play.example.com
+   ```
+
+4. Add both to `.env`:
+
+   ```
+   TUNNEL_NAME=bidwars
+   PUBLIC_URL=https://play.example.com
+   ```
+
+From then on `npm run share` runs `cloudflared tunnel run --url http://localhost:<PORT> bidwars`
+and prints `https://play.example.com`. The address only answers while the script
+is running. Remove the two lines from `.env` to go back to a quick tunnel.
 
 ## macOS and Linux
 

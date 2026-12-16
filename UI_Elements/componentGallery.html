@@ -52,6 +52,8 @@
     <section><h2 class="text-heading-m">Confirm dialog</h2><div class="gallery__row" id="dialog"></div></section>
   </main>
 
+  <!-- Served by the app server; on a plain static server the QR sample shows only its link. -->
+  <script src="vendor/qrcodeGenerator.js"></script>
   <script src="scripts/components.js"></script>
   <script>
     (function () {
@@ -137,7 +139,11 @@
       players.forEach((p, i) => chips.append(ui.playerChip(p, { colorIndex: i, isMe: p.playerId === 'p2' })));
       $('standings').append(ui.standingsList(players, { myPlayerId: 'p2' }), chips);
 
-      $('joinCode').append(ui.joinCode({ code: 'K7QX2P' }));
+      $('joinCode').append(
+        ui.joinCode({ code: 'K7QX2P' }),
+        ui.joinQr({ url: ui.joinLink('https://example.trycloudflare.com', 'K7QX2P') }),
+        ui.joinQr({ url: ui.joinLink('http://localhost:3000', 'K7QX2P'), warning: 'Phones can\'t open localhost. Open this page from the npm run share link to get a QR code that works.' }),
+      );
 
       // Results — same data as the Figma Results screen
       const steps = (total, wins) => { const s = [0]; for (let r = 1; r <= total; r += 1) s.push(s[r - 1] + (wins[r] || 0)); return s; };

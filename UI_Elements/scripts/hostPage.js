@@ -77,7 +77,14 @@
     if (state.joinCode && state.joinCode !== renderedCode) {
       renderedCode = state.joinCode;
       $('codeBadge').replaceChildren(ui.badge({ label: 'Code ' + state.joinCode }));
-      $('joinCode').replaceChildren(ui.joinCode({ code: state.joinCode, hint: 'Players: open Bidwars and enter this code' }));
+      $('joinCode').replaceChildren(ui.joinCode({ code: state.joinCode, hint: 'Players: scan the QR code, or open Bidwars and enter this code' }));
+      // The QR link uses this page's own address, so open the host page from the
+      // address players can reach (the npm run share link), not localhost (AC-13c).
+      const local = ui.isLocalHostname(window.location.hostname);
+      $('joinQr').replaceChildren(ui.joinQr({
+        url: ui.joinLink(window.location.origin, state.joinCode),
+        warning: local ? 'Phones can\'t open localhost. Open this page from the npm run share link to get a QR code that works.' : '',
+      }));
     }
 
     if (state.status === 'finished') {
